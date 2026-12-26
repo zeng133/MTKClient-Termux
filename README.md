@@ -15,6 +15,7 @@ Validated on one ARM64 Android device and one MT6580 Preloader target:
 | Termux | GitHub build |
 | Python | 3.14.11 |
 | libusb | 1.0.30 |
+| Upstream MTKClient | `v2.1.4.1-94-gf591dcf` |
 | Target | MT6580 Preloader |
 | USB VID:PID | `0e8d:2000` |
 | USB access | Root |
@@ -37,6 +38,13 @@ The Android sysfs pre-check currently targets `0e8d:2000`. Other Preloader/BROM 
 
 The overlay is intended to be copied onto a separate upstream MTKClient checkout. Keep the two repositories separate.
 
+First, install the basic Termux packages:
+
+```sh
+pkg update
+pkg install git python libusb
+```
+
 From a directory where you want both repositories:
 
 ```sh
@@ -47,7 +55,7 @@ git clone https://github.com/zeng133/MTKClient-Termux.git
 cp -a MTKClient-Termux/mtkclient/. mtkclient/mtkclient/
 ```
 
-Then follow the upstream MTKClient instructions to install its Python dependencies and run it. On Android, use Termux and install the required Termux packages, including `libusb`. Root access may be required for direct Preloader/BROM USB access.
+Then follow the upstream MTKClient instructions to install its Python dependencies and set up your Python environment. On Android, use Termux; root access may be required for direct Preloader/BROM USB access. This overlay does not replace the upstream installation guide.
 
 Example command used in the validated environment:
 
