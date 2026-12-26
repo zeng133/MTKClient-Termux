@@ -1,57 +1,72 @@
 # MTKClient-Termux
 
-Android/Termux compatibility overlay for the upstream
-[bkerler/mtkclient](https://github.com/bkerler/mtkclient).
+Android/Termux compatibility overlay for [bkerler/mtkclient](https://github.com/bkerler/mtkclient).
 
-This repository is separate from the MTKClient GUI project.
-It contains only Android/Termux compatibility files, not a complete
-copy of upstream MTKClient.
+This repository contains **only the Termux-specific compatibility files**. It is not a standalone MTKClient distribution and is separate from the MTKClient GUI project.
 
-## Included files
+## Status
 
-- `mtkclient/Library/Connection/usblib.py`
-  - Checks for the tested MTK Preloader USB ID `0e8d:2000` through Android sysfs.
-  - Uses Termux's libusb library when available.
-  - Supports USB device scanning when the device reports a non-standard
-    device class.
-- `mtkclient/Library/Connection/seriallib.py`
-  - Skips importing `serial.tools.list_ports` on Android.
-  - Returns an empty serial-port list on Android; USB communication
-    uses the PyUSB transport.
-- `mtkclient/Library/DA/mtk_da_handler.py`
-  - Handles `ImportError` and `OSError` when the FUSE dependency is unavailable.
-- `mtkclient/Library/Filesystem/mtkdafs.py`
-  - Provides a fallback filesystem class when FUSE cannot be loaded.
+Validated on one ARM64 Android device and one MT6580 Preloader target:
 
-## Apply to an upstream checkout
+| Item | Tested configuration |
+|---|---|
+| Architecture | ARM64 |
+| Android | 17 (SDK 37) |
+| Termux | GitHub build |
+| Python | 3.14.11 |
+| libusb | 1.0.30 |
+| Target | MT6580 Preloader |
+| USB VID:PID | `0e8d:2000` |
+| USB access | Root |
+| Verified operation | Legacy DA Stage1 + Stage2; complete eMMC GPT read |
 
-These files are an overlay, not a standalone MTKClient distribution.
+Other Android versions, chipsets, USB IDs, and device configurations have not been validated. This is a device-tested compatibility overlay, not a guarantee of universal Android support.
 
-1. Clone `https://github.com/bkerler/mtkclient.git`.
-2. Copy the files to their matching paths in the upstream checkout.
-3. Install the upstream Python dependencies and Termux's `libusb` package.
-4. Run MTKClient with root permissions when required for USB access.
+## What is included
 
-## Validated setup
+| File | Termux compatibility change |
+|---|---|
+| `mtkclient/Library/Connection/seriallib.py` | Avoids importing and enumerating `serial.tools.list_ports` on Android. Android serial-port discovery returns an empty list; USB communication uses the PyUSB transport. |
+| `mtkclient/Library/Connection/usblib.py` | Adds an Android sysfs pre-check for the tested Preloader ID, uses Termux's libusb shared library, delays backend initialization, handles backend failures, and retries USB scanning without a device-class filter when needed. |
+| `mtkclient/Library/DA/mtk_da_handler.py` | Treats both `ImportError` and `OSError` as unavailable optional FUSE support. |
+| `mtkclient/Library/Filesystem/mtkdafs.py` | Provides the existing fallback filesystem implementation when FUSE cannot be imported. |
 
-Latest validation:
+The Android sysfs pre-check currently targets `0e8d:2000`. Other Preloader/BROM IDs may require additional adaptation.
 
-- Device architecture: ARM64
-- Android: 17 (SDK 37)
-- Termux Python: 3.14.11
-- libusb: 1.0.30
-- MTK target: MT6580 Preloader (`0e8d:2000`)
-- USB access: root
-- Successful operation: Legacy DA Stage1 and Stage2, followed by a complete eMMC GPT read.
+## Apply the overlay
 
-The FUSE compatibility changes prevent module import failures when
-FUSE is unavailable. FUSE mounting itself has not been validated
-in this environment.
+The overlay is intended to be copied onto a separate upstream MTKClient checkout. Keep the two repositories separate.
 
-The Android sysfs pre-check intentionally targets `0e8d:2000`.
-Other Preloader/BROM USB IDs have not been validated.
+From a directory where you want both repositories:
 
-## License
+```sh
+git clone https://github.com/bkerler/mtkclient.git
+git clone https://github.com/zeng133/MTKClient-Termux.git
 
-The code is derived from the GPLv3-licensed upstream MTKClient project.
-See [LICENSE](LICENSE). Original copyright and license headers are retained.
+# Copy the compatibility files into the matching upstream paths.
+cp -a MTKClient-Termux/mtkclient/. mtkclient/mtkclient/
+```
+
+Then follow the upstream MTKClient instructions to install its Python dependencies and run it. On Android, use Termux and install the required Termux packages, including `libusb`. Root access may be required for direct Preloader/BROM USB access.
+
+Example command used in the validated environment:
+
+```sh
+su -c 'cd /data/data/com.termux/files/home/mtkclient && /data/data/com.termux/files/home/mtk-venv/bin/python -u mtk.py printgpt'
+```
+
+Adjust the checkout and virtual-environment paths to match your setup. The command above is an example from the tested device, not a universal path.
+
+## Validation notes and limitations
+
+- Python syntax compilation passed for all four adapted modules.
+- `git diff --check` passed.
+- On the tested ARM64 Android 17 device, MTKClient connected to the MT6580 Preloader, completed Legacy DA Stage1 and Stage2, and read the eMMC GPT successfully.
+- The FUSE changes prevent import-time failures when FUSE is unavailable. **FUSE mounting itself has not been tested** and is not claimed to work.
+- ARMv7/32-bit compatibility is not a target of this repository's current validation.
+- No formatting, partition-writing, erase, or flashing operation is implied by the GPT-read validation.
+
+## Upstream and license
+
+- Upstream project: [bkerler/mtkclient](https://github.com/bkerler/mtkclient)
+- This overlay contains code derived from the GPLv3-licensed upstream project. See [LICENSE](LICENSE); retain the original copyright and license notices when redistributing.
