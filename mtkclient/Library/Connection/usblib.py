@@ -131,10 +131,10 @@ class UsbClass(DeviceClass):
         self._libusb_dll = None
         self.queue = Queue()
         self.rxleft = bytearray()
-        if sys.platform == 'android':
-            # Android/Termux: initialize PyUSB only after the Preloader appears.
+        if sys.platform.startswith(('linux', 'android')):
+            # Android / Linux: defer libusb initialization until connect().
             self.backend = None
-        elif sys.platform.startswith('freebsd') or sys.platform.startswith('linux') or sys.platform.startswith('darwin'):
+        elif sys.platform.startswith('freebsd') or sys.platform.startswith('darwin'):
             self.backend = usb.backend.libusb1.get_backend(find_library=lambda x: "libusb-1.0.so")
         elif sys.platform.startswith('win32'):
             # Prefer the bundled libusb DLL shipped with mtkclient (mtkclient/Windows)
@@ -338,85 +338,62 @@ class UsbClass(DeviceClass):
         self.EP_OUT = None
         self.EP_IN = None
 
+        # Android: wait until the MTK Preloader is visible in sysfs
+        # before creating PyUSB's globally cached libusb backend.
         if sys.platform == "android":
-            print("USB CONNECT() CALLED", flush=True)
+            import os
             import glob
-
-            # Wait for the tested MTK Preloader VID:PID before creating
-            # PyUSB's libusb backend (which may be cached globally).
             found = False
             for path in glob.glob("/sys/bus/usb/devices/*"):
                 try:
-                    with open(os.path.join(path, "idVendor"), "r") as f:
-                        vid = f.read().strip().lower()
-                    with open(os.path.join(path, "idProduct"), "r") as f:
-                        pid = f.read().strip().lower()
+                    vid = open(path + "/idVendor").read().strip().lower()
+                    pid = open(path + "/idProduct").read().strip().lower()
                     if vid == "0e8d" and pid == "2000":
                         found = True
                         break
-                except OSError:
-                    continue
+                except (OSError, IOError):
+                    pass
 
             if not found:
-                print("USB WAIT: MTK Preloader not present in sysfs", flush=True)
                 return False
 
-            print("USB TRACE 1: before libusb initialization", flush=True)
-            termux_libusb = "/data/data/com.termux/files/usr/lib/libusb-1.0.so"
-            if os.path.exists(termux_libusb):
+        if sys.platform.startswith(('linux', 'android')):
+            import os
+            lib = "/data/data/com.termux/files/usr/lib/libusb-1.0.so"
+            if os.path.exists(lib):
                 self.backend = usb.backend.libusb1.get_backend(
-                    find_library=lambda x: termux_libusb
+                    find_library=lambda x: lib
                 )
             else:
                 self.backend = usb.backend.libusb1.get_backend(
                     find_library=lambda x: "libusb-1.0.so"
                 )
 
-            print("USB TRACE 2: libusb backend =", self.backend, flush=True)
             if self.backend is None:
-                print("USB TRACE ERROR: backend initialization failed", flush=True)
                 self.debug("Failed to initialize libusb backend.")
                 return False
-            print("USB TRACE 3: before USB scan", flush=True)
-
         def find_matching_device(devices):
             for dev in list(filter(lambda x: x.idVendor in [0x0E8D, 0x1004, 0x22d9, 0x0FCE], devices)):
                 if dev.idVendor in self.portconfig and dev.idProduct in self.portconfig[dev.idVendor]:
                     return dev
             return None
 
-        if sys.platform == "android":
-            print("USB SCAN: class-filtered scan", flush=True)
-            devices = list(usb.core.find(find_all=True, bDeviceClass=devclass, backend=self.backend))
-            print("USB SCAN RESULT:", [(f"{d.idVendor:04x}:{d.idProduct:04x}") for d in devices], flush=True)
-        else:
-            devices = usb.core.find(find_all=True, bDeviceClass=devclass, backend=self.backend)
+        devices = list(usb.core.find(find_all=True, bDeviceClass=devclass, backend=self.backend))
         dev = find_matching_device(devices)
         if dev is None:
             # Some MTK preloader ports report device class 0x00 (class on interface
             # level) and are missed by the class-filtered scan; rescan unfiltered
             # since the portconfig VID/PID check above is the real gate.
-            if sys.platform == "android":
-                print("USB SCAN: unfiltered scan", flush=True)
-                devices = list(usb.core.find(find_all=True, backend=self.backend))
-                print("USB ALL DEVICES:", [
-                    (f"{d.idVendor:04x}:{d.idProduct:04x}", d.bDeviceClass)
-                    for d in devices
-                ], flush=True)
-            else:
-                devices = usb.core.find(find_all=True, backend=self.backend)
+            devices = list(usb.core.find(find_all=True, backend=self.backend))
             dev = find_matching_device(devices)
         if dev is not None:
-            if sys.platform == "android":
-                print(f"USB FOUND: {dev.idVendor:04x}:{dev.idProduct:04x}", flush=True)
-                print(f"USB ADDRESS: bus={dev.bus} address={dev.address}", flush=True)
             self.device = dev
             self.vid = dev.idVendor
             self.pid = dev.idProduct
             self.interface = self.portconfig[dev.idVendor][dev.idProduct]
+        else:
+            pass
         if self.device is None:
-            if sys.platform == "android":
-                print("USB NOT FOUND: no matching device", flush=True)
             self.debug("Couldn't detect the device. Is it connected ?")
             return False
         try:

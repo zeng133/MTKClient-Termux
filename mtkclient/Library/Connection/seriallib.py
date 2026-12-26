@@ -99,7 +99,6 @@ class SerialClass(DeviceClass):
 
     def detectdevices(self):
         if sys.platform == "android":
-            # pySerial's list_ports enumeration backend is unavailable in Termux.
             return []
         ids = []
         for port in serial.tools.list_ports.comports():
